@@ -1076,7 +1076,7 @@ static int g_sizeAdjust = 0;       // added to the height of every font the game
 static void load_config(const char *dir)
 {
     char ini[MAX_PATH];
-    _snprintf(ini, sizeof ini, "%s\\geneforge2_jp\\geneforge2_jp.ini", dir);
+    _snprintf(ini, sizeof ini, "%s\\geneforge2_jp.ini", dir);
     GetPrivateProfileStringA("font", "face", g_fontFace, g_fontFace, sizeof g_fontFace, ini);
     g_sizeAdjust = GetPrivateProfileIntA("font", "size_adjust", g_sizeAdjust, ini);
 #ifdef GF2JP_TEST
@@ -1142,11 +1142,98 @@ static BOOL WINAPI my_MoveToEx(HDC dc, int x, int y, LPPOINT pt)
     return g_realMoveToEx(dc, x, y, pt);
 }
 
+// DrawText breaks Japanese between any two characters, so a line could start with a closing bracket or
+// a full stop. Break the lines here instead and give DrawText the finished lines. Every text of the
+// game (also the measuring of the height) comes through my_DrawTextW, so both always agree.
+static int no_line_start(WCHAR c)
+{
+    return c && wcschr(L"\u3001\u3002\uFF0C\uFF0E\u30FB\uFF1A\uFF1B\uFF1F\uFF01\u30FC\u2026\u2015\u301C\uFF5E\u3005"
+                       L"\u300D\u300F\u3011\u3015\u3009\u300B\uFF09\uFF3D\uFF5D"
+                       L"\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308E"
+                       L"\u30A1\u30A3\u30A5\u30A7\u30A9\u30C3\u30E3\u30E5\u30E7\u30EE\u30F5\u30F6"
+                       L",.:;!?)]}%", c) != NULL;
+}
+
+static int no_line_end(WCHAR c)
+{
+    return c && wcschr(L"\u300C\u300E\u3010\u3014\u3008\u300A\uFF08\uFF3B\uFF5B([{", c) != NULL;
+}
+
+static int can_break(WCHAR a, WCHAR b) // between a and b
+{
+    if (b == L' ' || a == L' ' || a == 0x3000)
+        return 1;
+    if (a < 0x2000 && b < 0x2000)
+        return 0; // inside a word
+    return !no_line_start(b) && !no_line_end(a);
+}
+
+// Returns the length written to out, or 0 when the text is left to DrawText.
+static int wrap_japanese(HDC dc, const WCHAR *s, int n, int width, WCHAR *out, int max)
+{
+    int i, o = 0, cjk = 0;
+    for (i = 0; i < n; i++)
+        cjk |= s[i] >= 0x3000;
+    if (!cjk || width <= 0)
+        return 0;
+    for (i = 0; i < n;)
+    {
+        int end = i, fit = 0, brk, k;
+        SIZE sz;
+        while (end < n && s[end] != L'\r' && s[end] != L'\n')
+            end++;
+        while (i < end)
+        {
+            if (!GetTextExtentExPointW(dc, s + i, end - i, width, &fit, NULL, &sz) || fit <= 0)
+                return 0;
+            brk = i + fit;
+            if (brk < end)
+            {
+                for (k = brk; k > i && !can_break(s[k - 1], s[k]); k--)
+                    ;
+                if (k > i)
+                    brk = k;
+            }
+            if (o + (brk - i) + 3 >= max)
+                return 0;
+            memcpy(out + o, s + i, (brk - i) * sizeof(WCHAR));
+            o += brk - i;
+            i = brk;
+            if (i < end)
+            {
+                while (i < end && s[i] == L' ')
+                    i++;
+                if (i < end)
+                    out[o++] = L'\n';
+            }
+        }
+        if (i < n) // the game's own line break
+        {
+            if (o + 3 >= max)
+                return 0;
+            out[o++] = s[i];
+            if (s[i] == L'\r' && i + 1 < n && s[i + 1] == L'\n')
+                out[o++] = s[++i];
+            i++;
+        }
+    }
+    out[o] = 0;
+    return o;
+}
+
 static int WINAPI my_DrawTextW(HDC dc, LPCWSTR s, int n, LPRECT r, UINT fmt)
 {
+    WCHAR lines[2048];
+    int m;
     SelectClipRgn(dc, NULL);
     if (s && n > 0)
         n = (int)wcsnlen(s, n);
+    if (s && n > 0 && r && (fmt & DT_WORDBREAK) && !(fmt & DT_SINGLELINE) &&
+        (m = wrap_japanese(dc, s, n, r->right - r->left, lines, 2048)) > 0)
+    {
+        s = lines;
+        n = m;
+    }
 #ifdef GF2JP_TEST
     test_text(dc, s, n, r, fmt);
 #endif

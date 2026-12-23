@@ -173,6 +173,7 @@ static DWORD WINAPI t_thread(LPVOID d)
             else if (!strcmp(c, "key")) { int v = strtol(a, 0, 0) & 255; t_key[v] = 0x80; Sleep(n ? n : 110); t_key[v] = 0; Sleep(90); }
             else if (!strcmp(c, "down")) t_key[strtol(a, 0, 0) & 255] = 0x80;
             else if (!strcmp(c, "up")) t_key[strtol(a, 0, 0) & 255] = 0;
+            else if (!strcmp(c, "poke")) *(short *)VA(strtoul(a, 0, 0)) = (short)n;
             else if (!strcmp(c, "wait")) Sleep(atoi(a));
             else if (!strcmp(c, "dshot") || !strcmp(c, "dclick")) {
                 t_dlgw = 0; EnumWindows(ew, 0);
