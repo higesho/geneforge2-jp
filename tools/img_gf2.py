@@ -43,8 +43,8 @@ def load(n):
     p = Image.open(f'{SRC}G{n}.BMP'); return p, p.convert('RGB')
 
 def save(n, im, pimg):
-    out = to_pal(im, pimg) if pimg.mode == 'P' else im
-    assert out.size == pimg.size
+    out = to_pal(im, pimg) if pimg.mode == 'P' else im.convert(pimg.mode)  # 'L': gray pictures must stay 8 bit
+    assert out.size == pimg.size and out.mode == pimg.mode
     out.save(f'{OUT}G{n}.BMP')
 
 def paste(im, colour, m):

@@ -18,6 +18,10 @@ for k in range(86):
 open(B+'/Data/GF2ScenData.dat','wb').write(d); print('地名',n)
 if os.path.isdir('img_out'):
     for f in glob.glob('img_out/*.BMP'): shutil.copy(f,B+'/Data/')
+import struct
+for f in glob.glob(B+'/Data/*.[bB][mM][pP]'):  # ゲームは 8 ビットの BMP しか読めない（違うと読み込みで落ちる）
+    a,b=[struct.unpack_from('<iiHHI',open(x,'rb').read(34),18) for x in (f,O+'/Data/'+os.path.basename(f))]
+    if a!=b: sys.exit(f'!! 画像の形式が元と違う {f} {a} {b}')
 run('tools/make_patch.py',O,B,T+'/jp_patch.bin')
 shutil.copy('exe_strings.tsv',T+'/geneforge2_jp_exe.tsv')
 run('tools/strtab_tool.py','build','trans_str',T+'/geneforge2_jp_strtab.tsv')
